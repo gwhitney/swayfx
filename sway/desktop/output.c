@@ -245,7 +245,7 @@ static bool could_container_overlap(struct sway_container *con) {
 }
 
 void output_configure_scene(struct sway_output *output, struct wlr_scene_node *node,
-		bool has_titlebar, struct sway_container *closest_con) {
+		int title_on_edge, struct sway_container *closest_con) {
 	if (!node->enabled) {
 		return;
 	}
@@ -254,15 +254,24 @@ void output_configure_scene(struct sway_output *output, struct wlr_scene_node *n
 		scene_descriptor_try_get(node, SWAY_SCENE_DESC_CONTAINER);
 	if (con) {
 		closest_con = con;
+		if (con->current.border == B_NORMAL) {
+			title_on_edge |= con->current.title_edge;
+		}
 		enum sway_container_layout layout = con->current.layout;
-		has_titlebar |= con->current.border == B_NORMAL || layout == L_STACKED || layout == L_TABBED;
+		if (layout == L_STACKED || layout == L_TABBED) {
+			list_t *children = con->current.children;
+			for (int i = 0; i < children->length; ++i) {
+				struct sway_container *child = children->items[i];
+				title_on_edge |= child->current.title_edge;
+			}
+		}
 	}
 
 	if (node->type == WLR_SCENE_NODE_TREE) {
 		struct wlr_scene_tree *tree = wlr_scene_tree_from_node(node);
 		struct wlr_scene_node *child;
 		wl_list_for_each(child, &tree->children, link) {
-			output_configure_scene(output, child, has_titlebar, closest_con);
+			output_configure_scene(output, child, title_on_edge, closest_con);
 		}
 		return;
 	}
@@ -276,8 +285,32 @@ void output_configure_scene(struct sway_output *output, struct wlr_scene_node *n
 			closest_con->current.workspace->animation_state.to_alpha,
 			&closest_con->current.workspace->animation_state.animation);
 	}
+
 	int corner_radius = closest_con && container_has_corner_radius(closest_con) ?
 		closest_con->corner_radius : 0;
+	int top_left = corner_radius;
+	int top_right = corner_radius;
+	int bottom_right = corner_radius;
+	int bottom_left = corner_radius;
+	if (title_on_edge) {
+		if (title_on_edge & WLR_EDGE_TOP) {
+			top_left = 0;
+			top_right = 0;
+		}
+		if (title_on_edge & WLR_EDGE_BOTTOM) {
+			bottom_left = 0;
+			bottom_right = 0;
+		}
+		if (title_on_edge & WLR_EDGE_LEFT) {
+			top_left = 0;
+			bottom_left = 0;
+		}
+		if (title_on_edge & WLR_EDGE_RIGHT) {
+			top_right = 0;
+			bottom_right = 0;
+		}
+	}
+	struct fx_corner_radii buffer_corners = corner_radii_new(top_left, top_right, bottom_right, bottom_left);
 
 	if (node->type == WLR_SCENE_NODE_BUFFER) {
 		struct wlr_scene_buffer *buffer = wlr_scene_buffer_from_node(node);
@@ -320,8 +353,7 @@ void output_configure_scene(struct sway_output *output, struct wlr_scene_node *n
 		}
 
 		bool is_subsurface = surface && surface->surface && wlr_subsurface_try_from_wlr_surface(surface->surface);
-		wlr_scene_buffer_set_corner_radii(buffer, has_titlebar && !is_subsurface ?
-			corner_radii_bottom(corner_radius) : corner_radii_all(corner_radius));
+		wlr_scene_buffer_set_corner_radii(buffer, buffer_corners);
 		
 		if (is_subsurface) {
 			return;
@@ -337,8 +369,7 @@ void output_configure_scene(struct sway_output *output, struct wlr_scene_node *n
 		wlr_scene_blur_set_should_only_blur_bottom_layer(blur, should_optimize_blur);
 		wlr_scene_blur_set_strength(blur, opacity);
 		wlr_scene_node_set_enabled(node, closest_con->blur_enabled);
-		wlr_scene_blur_set_corner_radii(blur, has_titlebar ?
-			corner_radii_bottom(corner_radius) : corner_radii_all(corner_radius));
+		wlr_scene_blur_set_corner_radii(blur, buffer_corners);
 	}
 }
 
@@ -367,7 +398,7 @@ static int output_repaint_timer_handler(void *data) {
 		return 0;
 	}
 
-	output_configure_scene(output, &root->root_scene->tree.node, false, NULL);
+	output_configure_scene(output, &root->root_scene->tree.node, 0, NULL);
 
 	struct wlr_scene_output_state_options opts = {
 		.color_transform = output->color_transform,
