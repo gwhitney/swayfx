@@ -380,6 +380,7 @@ static struct fx_corner_radii get_titlebar_corners(struct sway_container *con) {
 		uint16_t *first_corner = NULL;
 		uint16_t *last_corner = NULL;
 		bool previous_blocks_first = true;
+		int outer_pos = 0;
 		switch (this_edge) {
 		case WLR_EDGE_TOP:
 			previous_edge = WLR_EDGE_LEFT;
@@ -389,6 +390,7 @@ static struct fx_corner_radii get_titlebar_corners(struct sway_container *con) {
 		case WLR_EDGE_BOTTOM:
 			previous_edge = WLR_EDGE_RIGHT;
 			previous_blocks_first = false;
+			outer_pos = n_edge[this_edge] - 1;
 			first_corner = &(corners.bottom_left);
 			last_corner = &(corners.bottom_right);
 			break;
@@ -400,6 +402,7 @@ static struct fx_corner_radii get_titlebar_corners(struct sway_container *con) {
 			break;
 		case WLR_EDGE_RIGHT:
 			previous_edge = WLR_EDGE_TOP;
+			outer_pos = n_edge[this_edge] - 1;
 			first_corner = &(corners.top_right);
 			last_corner = &(corners.bottom_right);
 			break;
@@ -413,8 +416,11 @@ static struct fx_corner_radii get_titlebar_corners(struct sway_container *con) {
 			break;
 		}
 		bool has_first_corner = pos_on_edge == 0;
-		bool has_last_corner = (layout == L_STACKED && pos_on_edge == 0)
-			|| (layout == L_TABBED && pos_on_edge == n_edge[this_edge] - 1);
+		bool has_last_corner = pos_on_edge == n_edge[this_edge] - 1;
+		if (layout == L_STACKED) {
+			has_first_corner = pos_on_edge == outer_pos;
+			has_last_corner = pos_on_edge == outer_pos;
+		}
 		if (n_edge[previous_edge]) {
 			if (previous_blocks_first) {
 				has_first_corner = false;
