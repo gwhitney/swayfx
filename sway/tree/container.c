@@ -439,9 +439,17 @@ static struct fx_corner_radii get_titlebar_corners(struct sway_container *con) {
 	return corners;
 }
 
-static void arrange_titlebar_bg_rect(struct wlr_scene_rect *rect,
+static void arrange_titlebar_bg_rect(bool vertical, struct wlr_scene_rect *rect,
 		int x, int y, int width, int height,
 		struct fx_corner_radii corners, struct wlr_box *cut) {
+	if (vertical) {
+		int temp = x;
+		x = y;
+		y = temp;
+		temp = width;
+		width = height;
+		height = temp;
+	}
 	wlr_scene_node_set_position(&rect->node, x, y);
 	wlr_scene_rect_set_size(rect, width, height);
 	wlr_scene_rect_set_corner_radii(rect, corners);
@@ -451,10 +459,10 @@ static void arrange_titlebar_bg_rect(struct wlr_scene_rect *rect,
 		wlr_scene_rect_set_clipped_region(rect, (struct clipped_region) {
 			.corners = {0},
 			.area = {
-				.x = cut->x - x,
-				.y = cut->y - y,
-				.width = cut->width,
-				.height = cut->height,
+				.x = (vertical ? cut->y : cut->x) - x,
+				.y = (vertical ? cut->x : cut->y) - y,
+				.width = vertical ? cut->height : cut->width,
+				.height = vertical ? cut->width : cut->height,
 			},
 		});
 	} else {
@@ -467,6 +475,8 @@ void container_arrange_title_bar(struct sway_container *con) {
 	int marks_buffer_width = 0;
 	int width = con->title_width;
 	int height = container_titlebar_height();
+	enum wlr_edges edge = con->current.title_edge;
+	bool vertical = edge == WLR_EDGE_LEFT || edge == WLR_EDGE_RIGHT;
 
 	struct wlr_box left_cut = {0};
 	struct wlr_box right_cut = {0};
@@ -489,15 +499,25 @@ void container_arrange_title_bar(struct sway_container *con) {
 		alloc_width = MAX(alloc_width, 0);
 
 		sway_text_node_set_max_width(node, alloc_width);
-		wlr_scene_node_set_position(node->node,
-			h_padding, (height - node->height) >> 1);
+		sway_text_node_set_vertical(node, vertical);
+
+		int v_padding = (height - node->height) >> 1;
+		int rot_width = alloc_width;
+		int rot_height = node->height;
+		if (vertical) {
+			wlr_scene_node_set_position(node->node, v_padding, h_padding);
+			rot_width = node->height;
+			rot_height - alloc_width;
+		} else {
+			wlr_scene_node_set_position(node->node, h_padding, v_padding);
+		}
 
 		struct wlr_box *slot = title_align == ALIGN_RIGHT ? &left_cut : &right_cut;
 		*slot = (struct wlr_box) {
 			.x = node->node->x,
 			.y = node->node->y,
-			.width = alloc_width,
-			.height = node->height,
+			.width = rot_width,
+			.height = rot_height,
 		};
 	}
 
@@ -520,15 +540,25 @@ void container_arrange_title_bar(struct sway_container *con) {
 		alloc_width = MAX(alloc_width, 0);
 
 		sway_text_node_set_max_width(node, alloc_width);
-		wlr_scene_node_set_position(node->node,
-			h_padding, (height - node->height) >> 1);
+		sway_text_node_set_vertical(node, vertical);
+
+		int v_padding = (height - node->height) >> 1;
+		int rot_width = alloc_width;
+		int rot_height = node->height;
+		if (vertical) {
+			wlr_scene_node_set_position(node->node, v_padding, h_padding);
+			rot_width = node->height;
+			rot_height - alloc_width;
+		} else {
+			wlr_scene_node_set_position(node->node, h_padding, v_padding);
+                }
 
 		struct wlr_box *slot = title_align == ALIGN_RIGHT ? &right_cut : &left_cut;
 		*slot = (struct wlr_box) {
 			.x = node->node->x,
 			.y = node->node->y,
-			.width = alloc_width,
-			.height = node->height,
+			.width = rot_width,
+			.height = rot->height,
 		};
 	}
 
@@ -549,17 +579,25 @@ void container_arrange_title_bar(struct sway_container *con) {
 	int left_width = MAX(right_x - thickness, 0);
 	int right_width = MAX(thickness + bg_width - right_x, 0);
 
-	arrange_titlebar_bg_rect(con->title_bar.background_left,
+	arrange_titlebar_bg_rect(vertical, con->title_bar.background_left,
 		thickness, thickness, left_width, bg_height,
 		right_width > 0 ? fx_corner_radii_filter(corners, corner_radii_left(1)) : corners,
 		&left_cut);
-	arrange_titlebar_bg_rect(con->title_bar.background_right,
+	arrange_titlebar_bg_rect(vertical, con->title_bar.background_right,
 		right_x, thickness, right_width, bg_height,
 		left_width > 0 ? fx_corner_radii_filter(corners, corner_radii_right(1)) : corners,
 		&right_cut);
 
-	wlr_scene_rect_set_size(con->title_bar.border, width, height);
+	if (vertical) {
+		wlr_scene_rect_set_size(con->title_bar.border, height, width);
+		int temp = bg_width;
+		bg_width = bg_height;
+		bg_height = temp;
+	} else {
+		wlr_scene_rect_set_size(con->title_bar.border, width, height);
+	}
 	wlr_scene_rect_set_corner_radii(con->title_bar.border, fx_corner_radii_extend(corners, thickness));
+	sway_log(SWAY_DEBUG, "TB BACK %s %d %d fullwidth %d", con->title, con->title_bar.background->width, con->title_bar.background->height, width);
 	wlr_scene_rect_set_clipped_region(con->title_bar.border, (struct clipped_region) {
 		.corners = corners,
 		.area = {
