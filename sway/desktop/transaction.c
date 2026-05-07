@@ -54,14 +54,23 @@ static struct sway_transaction *transaction_create(void) {
 	return transaction;
 }
 
-static bool con_has_title_bar(struct sway_container *con) {
-	return !(con->current.parent &&
-		(con->current.parent->current.layout == L_STACKED ||
-		 con->current.parent->current.layout == L_TABBED));
+static int con_title_edge(struct sway_container *con) {
+	int title_on_edge = 0;
+	if (!con->current.parent) return title_on_edge;
+	const sway_container_layout layout = con->current.parent->current.layout;
+	if (layout == L_TABBED || layout == L_STACKED) {
+		const list_t *children = con->current.parent->current.children;
+		for (int i = 0; i < children->length; ++i) {
+			struct sway_container *child = children->items[i];
+			enum wlr_edges edge = child->current.title_edge;
+			title_on_edge |= edge;
+		}
+	}
+	return title_on_edge;
 }
 
 static void _arrange_container(struct sway_container *con,
-		int width, int height, int x, int y, bool title_bar, int gaps);
+		int width, int height, int x, int y, int title_on_edge, int gaps);
 
 static void anim_update_callback(void *data) {
 	struct sway_container *con = data;
@@ -83,10 +92,10 @@ static void anim_update_callback(void *data) {
 	int y = get_animated_value(con->animation_state.from_y,
 		con->animation_state.to_y, &con->animation_state.animation);
 
-	bool title_bar = con_has_title_bar(con);
-	_arrange_container(con, width, height, x, y, title_bar, 0);
+	int title_on_edge = con_title_edge(con);
+	_arrange_container(con, width, height, x, y, title_on_edge, 0);
 	// refresh decorations for parent-managed title bars (tabbed/stacked)
-	if (!title_bar) {
+	if (title_on_edge) {
 		container_update(con);
 	}
 }
@@ -573,7 +582,7 @@ static void arrange_children(enum sway_container_layout layout, list_t *children
 					container_has_shadow(child) && child->view);
 			wlr_scene_node_reparent(&child->scene_tree->node, content);
 			if (width > 0 && cheight > 0) {
-				arrange_container(child, width, cheight, 0, off, true, gaps);
+				arrange_container(child, width, cheight, 0, off, 0, gaps);
 				off += cheight + gaps;
 			} else {
 				disable_container(child);
@@ -591,7 +600,7 @@ static void arrange_children(enum sway_container_layout layout, list_t *children
 					container_has_shadow(child) && child->view);
 			wlr_scene_node_reparent(&child->scene_tree->node, content);
 			if (cwidth > 0 && height > 0) {
-				arrange_container(child, cwidth, height, off, 0, true, gaps);
+				arrange_container(child, cwidth, height, off, 0, 0, gaps);
 				off += cwidth + gaps;
 			} else {
 				disable_container(child);
@@ -602,7 +611,7 @@ static void arrange_children(enum sway_container_layout layout, list_t *children
 	}
 }
 
-static void arrange_container(struct sway_container *con,
+static void _arrange_container(struct sway_container *con,
 		int width, int height, int x, int y, int title_on_edge, int gaps) {
 	bool title_bar = title_on_edge == 0;
 	wlr_scene_node_set_position(&con->scene_tree->node, x, y);
@@ -703,12 +712,12 @@ static void arrange_container(struct sway_container *con,
 					break;
 				case WLR_EDGE_LEFT:
 					wlr_scene_node_set_enabled(&con->border.left->node, false);
-					arrange_title_bar(con, 0, 0, title_bar_height, width);
+					arrange_title_bar(con, 0, 0, title_bar_height, height);
 					break;
 				case WLR_EDGE_RIGHT:
 					wlr_scene_node_set_enabled(&con->border.right->node, false);
 					arrange_title_bar(con, width - title_bar_height, 0,
-						width, title_bar_height);
+						title_bar_height, height);
 					break;
 				default:
 				}
@@ -876,13 +885,13 @@ static void arrange_container(struct sway_container *con,
 }
 
 static void arrange_container(struct sway_container *con,
-		int width, int height, int x, int y, bool title_bar, int gaps) {
+		int width, int height, int x, int y, int title_on_edge, int gaps) {
 	if (!config->animation_duration_ms || !con->view
 			|| con->animation_state.seat_is_resizing
 			|| con->animation_state.seat_is_moving_float) {
 		finish_animation(&con->animation_state.animation);
 
-		_arrange_container(con, width, height, x, y, title_bar, gaps);
+		_arrange_container(con, width, height, x, y, title_on_edge, gaps);
 		return;
 	}
 
@@ -892,7 +901,7 @@ static void arrange_container(struct sway_container *con,
 			con->animation_state.to_height == height) {
 		if (!con->animation_state.animation.initialized ||
 				con->animation_state.animation.progress >= 1.0f) {
-			_arrange_container(con, width, height, x, y, title_bar, gaps);
+			_arrange_container(con, width, height, x, y, title_on_edge, gaps);
 		}
 		return;
 	}
@@ -925,7 +934,7 @@ static void arrange_container(struct sway_container *con,
 	_arrange_container(con, con->animation_state.from_width,
 		con->animation_state.from_height,
 		con->animation_state.from_x, con->animation_state.from_y,
-		con_has_title_bar(con), 0);
+		con_title_edge(con), 0);
 }
 
 static int container_get_gaps(struct sway_container *con) {
@@ -962,7 +971,7 @@ static void arrange_fullscreen(struct wlr_scene_tree *tree,
 		wlr_scene_buffer_set_dest_size(fs->view->output_handler, width, height);
 	} else {
 		fs_node = &fs->scene_tree->node;
-		arrange_container(fs, width, height, 0, 0, true, container_get_gaps(fs));
+		arrange_container(fs, width, height, 0, 0, 0, container_get_gaps(fs));
 	}
 
 	wlr_scene_node_reparent(fs_node, tree);
@@ -1001,7 +1010,7 @@ static void arrange_workspace_floating(struct sway_workspace *ws) {
 		wlr_scene_node_set_enabled(&floater->border.tree->node, true);
 
 		arrange_container(floater, floater->current.width, floater->current.height,
-			floater->current.x, floater->current.y, true, ws->gaps_inner);
+			floater->current.x, floater->current.y, 0, ws->gaps_inner);
 	}
 }
 
