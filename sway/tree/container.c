@@ -323,22 +323,23 @@ void container_update_itself_and_parents(struct sway_container *con) {
 static struct fx_corner_radii get_titlebar_corners(struct sway_container *con) {
 	int radius = container_has_corner_radius(con) ? con->corner_radius +
 		con->current.border_thickness - config->titlebar_border_thickness : 0;
-	const tab_rounding_style rounding = config->tab_rounding;
+	const enum tab_rounding_style rounding = config->tab_rounding;
 	struct fx_corner_radii corners = corner_radii_none();
 	if (rounding == TAB_NONE) return corners;
 
 	switch (con->current.title_edge) {
 	case WLR_EDGE_BOTTOM:
-		corners = corner_radii_bottom(background_corner_radius);
+		corners = corner_radii_bottom(radius);
 		break;
 	case WLR_EDGE_LEFT:
-		corners = corner_radii_left(background_corner_radius);
+		corners = corner_radii_left(radius);
 		break;
 	case WLR_EDGE_RIGHT:
-		corners = corner_radii_right(background_corner_radius);
+		corners = corner_radii_right(radius);
 		break;
 	default:
-		corners = corner_radii_top(background_corner_radius);
+		corners = corner_radii_top(
+					   radius);
 	}
 	enum sway_container_layout layout;
 	const list_t *siblings;
@@ -429,10 +430,10 @@ static struct fx_corner_radii get_titlebar_corners(struct sway_container *con) {
 			}
 		}
 		if (has_first_corner) {
-			*first_corner = background_corner_radius;
+			*first_corner = radius;
 		}
 		if (has_last_corner) {
-			*last_corner = background_corner_radius;
+			*last_corner = radius;
 		}
 	}
 
@@ -553,8 +554,8 @@ void container_arrange_title_bar(struct sway_container *con) {
 		*slot = (struct wlr_box) {
 			.x = h_padding,
 			.y = v_padding,
-			.width = rot_width,
-			.height = rot->height,
+			.width = alloc_width,
+			.height = title_height,
 		};
 	}
 

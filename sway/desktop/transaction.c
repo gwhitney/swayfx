@@ -57,7 +57,7 @@ static struct sway_transaction *transaction_create(void) {
 static int con_title_edge(struct sway_container *con) {
 	int title_on_edge = 0;
 	if (!con->current.parent) return title_on_edge;
-	const sway_container_layout layout = con->current.parent->current.layout;
+	const enum sway_container_layout layout = con->current.parent->current.layout;
 	if (layout == L_TABBED || layout == L_STACKED) {
 		const list_t *children = con->current.parent->current.children;
 		for (int i = 0; i < children->length; ++i) {

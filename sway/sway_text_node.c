@@ -235,6 +235,7 @@ static void text_calc_size(struct text_buffer *buffer) {
 	get_text_size(c, config->font_description, &props->width, NULL,
 		&props->baseline, 1, props->pango_markup, "%s", buffer->text);
 
+ out:
 	set_dest_size(buffer);
 	cairo_destroy(c);
 }
